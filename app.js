@@ -18,6 +18,10 @@
   const CONFIG_READY = !isPlaceholder(CLIENT_ID) && !isPlaceholder(RELAY_URL);
 
   const SESSION_KEY = "ai-office-session-v1";
+  // 피드 대화 캐시는 30일 세션 키와 별도로 둔다. 로그아웃·401 만료 시 삭제된다.
+  const FEED_CACHE_KEY = "ai-office-feed-cache-v1";
+  const FEED_CACHE_LIMIT = 100;
+  const PROMPT_DEFAULT_MAX = 1000;
   const POLL_MS = { office: 25000, room: 28000 };
 
   const AGENT_META = {
@@ -45,6 +49,14 @@
     localStatus: null,
     sendingOffice: false,
     sendingRoom: false,
+    promptRules: "",
+    promptUpdatedAt: null,
+    promptMaxLength: PROMPT_DEFAULT_MAX,
+    promptSavedIsDefault: true,
+    promptLoaded: false,
+    promptLoading: false,
+    promptSaving: false,
+    promptStatus: null,
     googleInitialized: false,
     googleInitAttempts: 0
   };
@@ -60,7 +72,8 @@
     tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
     panels: {
       office: document.getElementById("panel-office"),
-      room: document.getElementById("panel-room")
+      room: document.getElementById("panel-room"),
+      prompt: document.getElementById("panel-prompt")
     },
     officeForm: document.getElementById("office-form"),
     officeTarget: document.getElementById("office-target"),
@@ -80,6 +93,13 @@
     turnPills: document.getElementById("turn-pills"),
     roomModeHint: document.getElementById("room-mode-hint"),
     roomComposerHint: document.getElementById("room-composer-hint"),
+    promptForm: document.getElementById("prompt-form"),
+    promptInput: document.getElementById("prompt-input"),
+    promptCount: document.getElementById("prompt-count"),
+    promptMeta: document.getElementById("prompt-meta"),
+    promptSave: document.getElementById("prompt-save"),
+    promptReset: document.getElementById("prompt-reset"),
+    promptStatus: document.getElementById("prompt-status"),
     srLive: document.getElementById("sr-live")
   };
 
@@ -133,6 +153,75 @@
 
   function clearStoredSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (err) {}
+  }
+
+  // -----------------------------------------------------------------------
+  // 피드 대화 캐시 (localStorage · id 기준 병합 · 최대 100건)
+  // 서버 /tmp 가 재배포로 비워져도 보던 대화가 화면에 남도록 한다.
+  // -----------------------------------------------------------------------
+
+  function mergeFeedMessages(cached, server) {
+    const byId = new Map();
+    (Array.isArray(cached) ? cached : []).forEach(function (message) {
+      if (message && message.id) byId.set(message.id, message);
+    });
+    // 같은 id 는 서버 피드 값이 우선한다(읽음 처리 등 최신 상태 반영).
+    (Array.isArray(server) ? server : []).forEach(function (message) {
+      if (message && message.id) byId.set(message.id, message);
+    });
+    const merged = Array.from(byId.values());
+    merged.sort(function (a, b) {
+      const left = String(a.created_at || "");
+      const right = String(b.created_at || "");
+      if (left < right) return -1;
+      if (left > right) return 1;
+      return 0;
+    });
+    return merged.slice(-FEED_CACHE_LIMIT);
+  }
+
+  function readStoredFeedCache(email) {
+    try {
+      const raw = localStorage.getItem(FEED_CACHE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.messages)) {
+        localStorage.removeItem(FEED_CACHE_KEY);
+        return [];
+      }
+      if (email && parsed.email && parsed.email !== email) {
+        localStorage.removeItem(FEED_CACHE_KEY);
+        return [];
+      }
+      return mergeFeedMessages(parsed.messages, []);
+    } catch (err) {
+      try { localStorage.removeItem(FEED_CACHE_KEY); } catch (ignored) {}
+      return [];
+    }
+  }
+
+  function writeStoredFeedCache(messages, email) {
+    try {
+      const trimmed = mergeFeedMessages([], messages);
+      if (!trimmed.length) {
+        localStorage.removeItem(FEED_CACHE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        FEED_CACHE_KEY,
+        JSON.stringify({ email: email || "", messages: trimmed, updatedAt: Date.now() })
+      );
+    } catch (err) {
+      // 저장 공간이 막혀도 현재 화면 표시에는 영향이 없다.
+    }
+  }
+
+  function clearStoredFeedCache() {
+    try { localStorage.removeItem(FEED_CACHE_KEY); } catch (err) {}
+  }
+
+  function currentEmail() {
+    return state.session && state.session.email ? state.session.email : "";
   }
 
   // -----------------------------------------------------------------------
@@ -311,6 +400,21 @@
     state.localStatus = null;
     state.sendingOffice = false;
     state.sendingRoom = false;
+    state.promptRules = "";
+    state.promptUpdatedAt = null;
+    state.promptMaxLength = PROMPT_DEFAULT_MAX;
+    state.promptSavedIsDefault = true;
+    state.promptLoaded = false;
+    state.promptLoading = false;
+    state.promptSaving = false;
+    state.promptStatus = null;
+    if (el.promptInput) {
+      el.promptInput.value = "";
+      el.promptInput.disabled = false;
+    }
+    if (el.promptMeta) el.promptMeta.textContent = "";
+    updatePromptCounter();
+    renderPromptStatus();
     setSending("office", false);
     setSending("room", false);
   }
@@ -324,12 +428,14 @@
 
   function handleUnauthorized() {
     if (!state.loggedIn && !state.session) {
+      clearStoredFeedCache();
       showLoginScreen("세션이 만료되었습니다. 다시 로그인해 주세요.", false);
       return;
     }
     state.loggedIn = false;
     state.session = null;
     clearStoredSession();
+    clearStoredFeedCache();
     resetRuntimeState();
     try {
       if (window.google && window.google.accounts && window.google.accounts.id) {
@@ -343,6 +449,7 @@
     state.loggedIn = false;
     state.session = null;
     clearStoredSession();
+    clearStoredFeedCache();
     resetRuntimeState();
     try {
       if (window.google && window.google.accounts && window.google.accounts.id) {
@@ -356,12 +463,31 @@
     if (!state.session) return;
     state.loggedIn = true;
     state.activeTab = "office";
-    state.feed = { messages: [], tasks: [], meetings: [] };
+    // 로그인 중 받아 둔 대화가 있으면 서버 피드를 기다리지 않고 먼저 보여 준다.
+    const cachedMessages = readStoredFeedCache(currentEmail());
+    state.feed = { messages: cachedMessages, tasks: [], meetings: [] };
     state.hasLoaded = false;
     state.localStatus = null;
     state.excludeGemini = false;
     state.roomMode = "one_shot";
     state.turns = 4;
+    state.promptRules = "";
+    state.promptUpdatedAt = null;
+    state.promptMaxLength = PROMPT_DEFAULT_MAX;
+    state.promptSavedIsDefault = true;
+    state.promptLoaded = false;
+    state.promptLoading = false;
+    state.promptSaving = false;
+    state.promptStatus = null;
+    if (el.promptInput) {
+      el.promptInput.value = "";
+      el.promptInput.disabled = false;
+      el.promptInput.maxLength = PROMPT_DEFAULT_MAX;
+    }
+    if (el.promptMeta) el.promptMeta.textContent = "";
+    updatePromptCounter();
+    renderPromptStatus();
+    setPromptBusy(false);
 
     if (el.userEmail) el.userEmail.textContent = state.session.email || "";
     if (el.loginScreen) el.loginScreen.classList.add("hidden");
@@ -396,15 +522,19 @@
   }
 
   async function switchTab(tab) {
-    if (tab !== "office" && tab !== "room") return;
+    if (tab !== "office" && tab !== "room" && tab !== "prompt") return;
     if (state.activeTab === tab) {
       scrollActiveToBottom();
+      if (tab === "prompt" && state.loggedIn && !state.promptLoaded) loadPromptSettings();
       return;
     }
     state.activeTab = tab;
     applyTabUI();
     renderAll();
     scrollActiveToBottom();
+    if (tab === "prompt" && state.loggedIn && !state.promptLoaded) {
+      loadPromptSettings();
+    }
     if (state.loggedIn) {
       await refreshFeed();
       scrollActiveToBottom();
@@ -510,8 +640,13 @@
       try {
         const data = await apiFetch("/api/agent-chat/feed?limit=100");
         const wasLoaded = state.hasLoaded;
-        state.feed = normalizeFeed(data);
+        const serverFeed = normalizeFeed(data);
+        // 서버 피드가 비어 있거나 재배포로 초기화됐어도 캐시된 대화를 합쳐서 보여 준다.
+        const cached = readStoredFeedCache(currentEmail());
+        serverFeed.messages = mergeFeedMessages(cached, serverFeed.messages);
+        state.feed = serverFeed;
         state.hasLoaded = true;
+        writeStoredFeedCache(state.feed.messages, currentEmail());
         if (state.localStatus && state.localStatus.source === "refresh") {
           state.localStatus = null;
         }
@@ -947,6 +1082,7 @@
           state.feed.messages.forEach(function (message) {
             if (message && targetSet.has(message.id)) message.acknowledged = true;
           });
+          writeStoredFeedCache(state.feed.messages, currentEmail());
         }
       })
       .catch(function (err) {
@@ -974,7 +1110,9 @@
   }
 
   function scrollActiveToBottom() {
-    const container = state.activeTab === "office" ? el.officeMessages : el.roomMessages;
+    const container = state.activeTab === "office"
+      ? el.officeMessages
+      : (state.activeTab === "room" ? el.roomMessages : null);
     if (!container) return;
     const run = function () {
       container.scrollTop = container.scrollHeight;
@@ -983,6 +1121,160 @@
       window.requestAnimationFrame(run);
     } else {
       window.setTimeout(run, 0);
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // 탭 3: 프롬프트 (3자 공통 규칙)
+  // -----------------------------------------------------------------------
+
+  function updatePromptCounter() {
+    if (!el.promptInput) return;
+    const len = el.promptInput.value.length;
+    const max = state.promptMaxLength || PROMPT_DEFAULT_MAX;
+    if (el.promptCount) {
+      el.promptCount.textContent = len + " / " + max + "자";
+      el.promptCount.classList.toggle("is-limit", len >= max);
+    }
+  }
+
+  function setPromptStatus(kind, text) {
+    state.promptStatus = text ? { kind: kind || "ok", text: text } : null;
+    renderPromptStatus();
+  }
+
+  function renderPromptStatus() {
+    if (!el.promptStatus) return;
+    el.promptStatus.textContent = "";
+    if (!state.promptStatus) return;
+    const chip = document.createElement("span");
+    chip.className = "status-chip " + (state.promptStatus.kind === "ok" ? "status-ok" : "status-error");
+    chip.textContent = state.promptStatus.text;
+    el.promptStatus.appendChild(chip);
+  }
+
+  function setPromptBusy(busy) {
+    const disabled = Boolean(busy);
+    if (el.promptInput) el.promptInput.disabled = disabled;
+    if (el.promptSave) {
+      el.promptSave.disabled = disabled;
+      el.promptSave.textContent = state.promptSaving ? "저장 중…" : "규칙 저장";
+    }
+    if (el.promptReset) el.promptReset.disabled = disabled;
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    try {
+      return date.toLocaleString("ko-KR", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      });
+    } catch (err) {
+      return "";
+    }
+  }
+
+  function renderPromptMeta() {
+    if (!el.promptMeta) return;
+    if (state.promptSavedIsDefault) {
+      el.promptMeta.textContent = "현재 기본값(규칙 없음) · 기존 프롬프트 그대로 동작";
+      return;
+    }
+    const when = formatDateTime(state.promptUpdatedAt);
+    el.promptMeta.textContent = "현재 저장된 규칙" + (when ? " · 마지막 저장 " + when : "");
+  }
+
+  function applyPromptSettings(data) {
+    const rules = data && typeof data.common_rules === "string" ? data.common_rules : "";
+    const max = data && typeof data.max_length === "number" && data.max_length > 0
+      ? data.max_length
+      : PROMPT_DEFAULT_MAX;
+    state.promptMaxLength = max;
+    state.promptRules = rules;
+    state.promptUpdatedAt = data && data.updated_at ? data.updated_at : null;
+    state.promptSavedIsDefault = !(data && data.is_default === false);
+    if (el.promptInput) {
+      el.promptInput.maxLength = max;
+      el.promptInput.value = rules;
+    }
+    updatePromptCounter();
+    renderPromptMeta();
+  }
+
+  async function loadPromptSettings(options) {
+    const opts = options || {};
+    if (!state.loggedIn || !RELAY_URL) return;
+    if (state.promptLoading && !opts.force) return;
+    state.promptLoading = true;
+    setPromptBusy(true);
+    try {
+      const data = await apiFetch("/api/settings/prompt");
+      applyPromptSettings(data);
+      state.promptLoaded = true;
+      setPromptStatus(null);
+    } catch (err) {
+      if (err.name === "UnauthorizedError") return;
+      setPromptStatus("error", err.message || "공통 규칙을 불러오지 못했습니다.");
+    } finally {
+      state.promptLoading = false;
+      setPromptBusy(state.promptSaving);
+    }
+  }
+
+  async function savePromptSettings() {
+    if (!state.loggedIn || state.promptSaving || state.promptLoading) return;
+    if (!el.promptInput) return;
+    const value = el.promptInput.value;
+    const max = state.promptMaxLength || PROMPT_DEFAULT_MAX;
+    if (value.length > max) {
+      setPromptStatus("error", "공통 규칙은 " + max + "자 이하여야 합니다.");
+      return;
+    }
+    state.promptSaving = true;
+    setPromptBusy(true);
+    try {
+      const data = await apiFetch("/api/settings/prompt", {
+        method: "PUT",
+        body: { common_rules: value }
+      });
+      applyPromptSettings(data);
+      state.promptLoaded = true;
+      setPromptStatus("ok", "공통 규칙을 저장했습니다. 다음 질문과 회의부터 바로 반영됩니다.");
+      announce("공통 규칙을 저장했습니다.");
+    } catch (err) {
+      if (err.name === "UnauthorizedError") return;
+      setPromptStatus("error", err.message || "공통 규칙을 저장하지 못했습니다.");
+    } finally {
+      state.promptSaving = false;
+      setPromptBusy(false);
+    }
+  }
+
+  async function resetPromptSettings() {
+    if (!state.loggedIn || state.promptSaving || state.promptLoading) return;
+    state.promptSaving = true;
+    setPromptBusy(true);
+    try {
+      const data = await apiFetch("/api/settings/prompt", {
+        method: "PUT",
+        body: { reset: true }
+      });
+      applyPromptSettings(data);
+      state.promptLoaded = true;
+      setPromptStatus("ok", "기본값(규칙 없음)으로 복원했습니다.");
+      announce("공통 규칙을 기본값으로 복원했습니다.");
+    } catch (err) {
+      if (err.name === "UnauthorizedError") return;
+      setPromptStatus("error", err.message || "기본값으로 복원하지 못했습니다.");
+    } finally {
+      state.promptSaving = false;
+      setPromptBusy(false);
     }
   }
 
@@ -1010,6 +1302,18 @@
         event.preventDefault();
         handleSend("room");
       });
+    }
+    if (el.promptForm) {
+      el.promptForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        savePromptSettings();
+      });
+    }
+    if (el.promptInput) {
+      el.promptInput.addEventListener("input", updatePromptCounter);
+    }
+    if (el.promptReset) {
+      el.promptReset.addEventListener("click", resetPromptSettings);
     }
 
     [el.officeInput, el.roomInput].forEach(function (textarea) {
@@ -1080,6 +1384,8 @@
       enterApp();
       return;
     }
+    // 로그인 상태가 아니면(만료 포함) 대화 캐시도 지운다.
+    clearStoredFeedCache();
     if (stored.expired) {
       setLoginMessage("세션이 만료되었습니다. 다시 로그인해 주세요.", false);
     }

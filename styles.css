@@ -887,6 +887,74 @@ code {
 }
 
 /* -------------------------------------------------------------------------
+   탭 3: 프롬프트 (세 AI 공통 규칙)
+   ------------------------------------------------------------------------- */
+
+.prompt-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #d8d0c2 transparent;
+}
+
+.prompt-card {
+  gap: 10px;
+}
+
+.prompt-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prompt-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.prompt-textarea {
+  min-height: 190px;
+  max-height: none;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.prompt-actions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.prompt-hint-text {
+  color: var(--muted);
+}
+
+.prompt-counter {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.prompt-counter.is-limit {
+  color: var(--danger);
+}
+
+.prompt-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.prompt-buttons .ghost-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* -------------------------------------------------------------------------
    반응형
    ------------------------------------------------------------------------- */
 
@@ -945,12 +1013,29 @@ code {
 
   .tabs {
     padding: 4px;
+    gap: 4px;
     border-radius: 14px;
   }
 
   .tab-btn {
     min-height: 38px;
-    font-size: 13px;
+    padding: 8px 4px;
+    font-size: 12px;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  .prompt-meta {
+    font-size: 11px;
+  }
+
+  .prompt-textarea {
+    min-height: 160px;
+  }
+
+  .prompt-buttons {
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .app-main {

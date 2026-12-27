@@ -47,6 +47,7 @@
       <nav class="tabs" role="tablist" aria-label="비서실 탭">
         <button id="tab-office" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-office" data-tab="office">비서실 지시</button>
         <button id="tab-room" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-room" data-tab="room">에이전트 채팅방</button>
+        <button id="tab-prompt" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-prompt" data-tab="prompt">⚙️ 프롬프트</button>
       </nav>
 
       <main class="app-main">
@@ -110,6 +111,36 @@
             <div class="composer-actions">
               <span id="room-composer-hint" class="composer-hint"></span>
               <button id="room-send" type="submit" class="primary-btn">보내기</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 탭 3: 프롬프트 -->
+        <section id="panel-prompt" class="tab-panel prompt-panel" role="tabpanel" aria-labelledby="tab-prompt" hidden>
+          <div class="panel-intro">
+            <div>
+              <p class="eyebrow">COMMON RULES</p>
+              <h2>세 AI 공통 규칙</h2>
+              <p class="panel-desc">피클·메타 뮤즈·제미나이에게 보내는 질문과 자동 회의 프롬프트에 함께 붙는 규칙입니다. 비워 두면 지금까지와 똑같이 동작하고, 개인정보·비밀값 보호 같은 기존 안전 규칙은 항상 유지됩니다.</p>
+            </div>
+            <div id="prompt-status" class="status-line" role="status" aria-live="polite"></div>
+          </div>
+
+          <form id="prompt-form" class="composer-card prompt-card" autocomplete="off">
+            <div class="prompt-head">
+              <label class="field-label" for="prompt-input">공통 규칙</label>
+              <span id="prompt-meta" class="prompt-meta"></span>
+            </div>
+            <textarea id="prompt-input" class="composer-input prompt-textarea" rows="8" maxlength="1000" placeholder="예: 모든 답변은 존댓말로, 결론을 첫 문장에 쓰고 근거를 함께 밝혀 주세요."></textarea>
+            <div class="composer-actions prompt-actions">
+              <span class="composer-hint">
+                <span id="prompt-count" class="prompt-counter">0 / 1000자</span>
+                <span class="prompt-hint-text"> · 최대 1000자, 비워 두면 기본값(규칙 없음)</span>
+              </span>
+              <div class="prompt-buttons">
+                <button id="prompt-reset" type="button" class="ghost-btn">기본값 복원</button>
+                <button id="prompt-save" type="submit" class="primary-btn">규칙 저장</button>
+              </div>
             </div>
           </form>
         </section>
