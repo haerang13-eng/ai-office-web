@@ -1,7 +1,7 @@
 /*
  * 3자 AI 비서실 - GitHub Pages 정적 대시보드
  * - Google Identity Services(ID 토큰) 로그인 -> 릴레이 /api/auth/google -> HMAC 세션
- * - 세션은 sessionStorage 에만 보관. 401 이면 즉시 로그아웃.
+ * - 세션은 localStorage 에 보관(최대 30일). 401 이면 즉시 로그아웃.
  * - 비밀 키 없음. config.js 의 GOOGLE_CLIENT_ID / RELAY_URL 만 사용.
  */
 (function () {
@@ -100,39 +100,39 @@
   }
 
   // -----------------------------------------------------------------------
-  // 세션 (sessionStorage 전용 — localStorage 사용하지 않음)
+  // 세션 (localStorage 보관 — 로그아웃/만료 시 삭제)
   // -----------------------------------------------------------------------
 
   function readStoredSession() {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return { session: null, expired: false };
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed.token !== "string" || typeof parsed.email !== "string") {
-        sessionStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem(SESSION_KEY);
         return { session: null, expired: false };
       }
       if (parsed.expiresAt && Number(parsed.expiresAt) <= Date.now()) {
-        sessionStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem(SESSION_KEY);
         return { session: null, expired: true };
       }
       return { session: parsed, expired: false };
     } catch (err) {
-      try { sessionStorage.removeItem(SESSION_KEY); } catch (ignored) {}
+      try { localStorage.removeItem(SESSION_KEY); } catch (ignored) {}
       return { session: null, expired: false };
     }
   }
 
   function writeStoredSession(session) {
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     } catch (err) {
       // 저장 공간이 막혀도 현재 탭 메모리 세션으로는 계속 동작한다.
     }
   }
 
   function clearStoredSession() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (err) {}
+    try { localStorage.removeItem(SESSION_KEY); } catch (err) {}
   }
 
   // -----------------------------------------------------------------------
@@ -285,11 +285,11 @@
       if (!res.ok) {
         throw new Error(extractErrorMessage(data, res));
       }
-      const expiresAt = data.expires_at ? Date.parse(data.expires_at) : Date.now() + (Number(data.expires_in) || 86400) * 1000;
+      const expiresAt = data.expires_at ? Date.parse(data.expires_at) : Date.now() + (Number(data.expires_in) || 720 * 3600) * 1000;
       const session = {
         token: data.token,
         email: data.email,
-        expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.now() + 86400 * 1000
+        expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.now() + 720 * 3600 * 1000
       };
       writeStoredSession(session);
       state.session = session;
