@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4ee">
+  <title>3자 AI 비서실 · 피클 × 메타 뮤즈 × 제미나이</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="./config.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 로그인 게이트 -->
+    <section id="login-screen" class="login-screen" aria-labelledby="login-title">
+      <div class="login-card">
+        <div class="login-mark" aria-hidden="true">🗂️</div>
+        <p class="eyebrow">AI OFFICE</p>
+        <h1 id="login-title">3자 AI 비서실</h1>
+        <p class="login-subtitle">피클 × 메타 뮤즈 × 제미나이</p>
+        <p id="login-message" class="login-message" role="status" aria-live="polite"></p>
+        <div id="google-signin" class="google-signin" aria-label="Google 로그인"></div>
+        <div id="config-warning" class="config-warning hidden" role="alert">
+          <strong>설정이 아직 필요합니다.</strong>
+          <p><code>config.js</code>의 <code>GOOGLE_CLIENT_ID</code>와 <code>RELAY_URL</code>을 채운 뒤 다시 배포해 주세요. 자세한 순서는 README에 있습니다.</p>
+        </div>
+        <p class="login-footnote">로그인 세션은 이 탭의 <code>sessionStorage</code>에만 보관되며, 창을 닫으면 사라집니다.</p>
+      </div>
+    </section>
+
+    <!-- 로그인 후 메인 화면 -->
+    <div id="office-app" class="office-app hidden">
+      <header class="app-header">
+        <div class="brand-block">
+          <span class="brand-mark" aria-hidden="true">🗂️</span>
+          <div>
+            <h1>3자 AI 비서실</h1>
+            <p class="brand-sub">피클 × 메타 뮤즈 × 제미나이</p>
+          </div>
+        </div>
+        <div class="header-account">
+          <span id="user-email" class="user-email"></span>
+          <button id="logout-btn" type="button" class="ghost-btn">로그아웃</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="비서실 탭">
+        <button id="tab-office" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-office" data-tab="office">비서실 지시</button>
+        <button id="tab-room" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-room" data-tab="room">에이전트 채팅방</button>
+      </nav>
+
+      <main class="app-main">
+        <!-- 탭 1: 비서실 지시 -->
+        <section id="panel-office" class="tab-panel active" role="tabpanel" aria-labelledby="tab-office">
+          <div class="panel-intro">
+            <div>
+              <p class="eyebrow">OFFICE INSTRUCTION</p>
+              <h2>누구에게 지시할까요?</h2>
+              <p class="panel-desc">한 번 지시하면 선택한 대상이 각자 독립적으로 한 번씩 답합니다. 전체를 고르면 3명에게 동시에 전달됩니다.</p>
+            </div>
+            <div id="office-status" class="status-line" role="status" aria-live="polite"></div>
+          </div>
+
+          <form id="office-form" class="composer-card" autocomplete="off">
+            <div class="control-row office-controls">
+              <label class="field-label" for="office-target">대상</label>
+              <select id="office-target" class="select-control" aria-label="지시 대상 선택">
+                <option value="all">전체 (3명 동시 질문)</option>
+                <option value="muse">메타 뮤즈</option>
+                <option value="pickle">피클 AI</option>
+                <option value="gemini">제미나이</option>
+              </select>
+              <button id="office-exclude-gemini" type="button" class="pill toggle-pill" aria-pressed="false">✨ 제미나이 제외</button>
+            </div>
+            <label class="sr-only" for="office-input">비서실 지시 내용</label>
+            <textarea id="office-input" class="composer-input" rows="3" maxlength="12000" placeholder="예: 이번 주 여행 준비물을 정리해 줘."></textarea>
+            <div class="composer-actions">
+              <span class="composer-hint">1회 질문 모드 · 대상별 개별 답변</span>
+              <button id="office-send" type="submit" class="primary-btn">지시 보내기</button>
+            </div>
+          </form>
+
+          <div id="office-messages" class="message-list office-list" aria-live="polite" aria-label="비서실 대화 내역"></div>
+        </section>
+
+        <!-- 탭 2: 에이전트 채팅방 -->
+        <section id="panel-room" class="tab-panel" role="tabpanel" aria-labelledby="tab-room" hidden>
+          <div class="room-top">
+            <div class="mode-controls">
+              <div class="segmented" role="group" aria-label="질문 방식">
+                <button id="mode-one-shot" type="button" class="seg-btn active" data-mode="one_shot" aria-pressed="true">1회 질문</button>
+                <button id="mode-meeting" type="button" class="seg-btn" data-mode="meeting" aria-pressed="false">자동 회의</button>
+              </div>
+              <div id="turn-pills" class="pill-group" role="group" aria-label="자동 회의 턴 수">
+                <button type="button" class="pill turn-pill active" data-turns="4" aria-pressed="true">4턴</button>
+                <button type="button" class="pill turn-pill" data-turns="6" aria-pressed="false">6턴</button>
+                <button type="button" class="pill turn-pill" data-turns="8" aria-pressed="false">8턴</button>
+              </div>
+              <button id="room-exclude-gemini" type="button" class="pill toggle-pill" aria-pressed="false">✨ 제미나이 제외</button>
+            </div>
+            <p id="room-mode-hint" class="mode-hint" aria-live="polite"></p>
+            <div id="room-status" class="status-line" role="status" aria-live="polite"></div>
+          </div>
+
+          <div id="room-messages" class="message-list room-list" aria-live="polite" aria-label="에이전트 채팅방 대화"></div>
+
+          <form id="room-form" class="composer-card room-composer" autocomplete="off">
+            <label class="sr-only" for="room-input">채팅방 메시지</label>
+            <textarea id="room-input" class="composer-input" rows="2" maxlength="12000" placeholder="3자 비서실에 질문하거나 회의 주제를 입력하세요."></textarea>
+            <div class="composer-actions">
+              <span id="room-composer-hint" class="composer-hint"></span>
+              <button id="room-send" type="submit" class="primary-btn">보내기</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="sr-live" class="sr-only" aria-live="polite"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
